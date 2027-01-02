@@ -3,15 +3,19 @@
 #include "ch32_timebase.hpp"
 #include "ch32_uart.hpp"
 #include "ch32_usb_dev.hpp"
+#include "ch32_usb_fsdev.hpp"
 #include "libxr.hpp"
 #include "thread.hpp"
 
-static uint8_t devfs_ep0_buffer[8];
-static uint8_t devfs_ep1_buffer[128];
-static uint8_t devfs_ep2_buffer[16];
-static uint8_t otgfs_ep0_buffer[8];
-static uint8_t otgfs_ep1_buffer[256];
-static uint8_t otgfs_ep2_buffer[32];
+static uint8_t devfs_ep0_rx_buffer[8];
+static uint8_t devfs_ep0_tx_buffer[8];
+static uint8_t devfs_ep1_rx_buffer[128];
+static uint8_t devfs_ep1_tx_buffer[128];
+static uint8_t devfs_ep2_tx_buffer[16];
+
+alignas(4) static uint8_t otgfs_ep0_buffer[64];
+alignas(4) static uint8_t otgfs_ep1_buffer[128];
+alignas(4) static uint8_t otgfs_ep2_buffer[128];
 
 extern "C" void app_main()
 {
@@ -35,13 +39,20 @@ extern "C" void app_main()
   using EPNumber = LibXR::USB::Endpoint::EPNumber;
   static LibXR::USB::CDCUart cdc_devfs(EPNumber::EP1, EPNumber::EP1, EPNumber::EP2);
   static LibXR::CH32USBDeviceFS usb_devfs(
-      {{devfs_ep0_buffer}, {devfs_ep1_buffer}, {devfs_ep2_buffer, true}},
+      {{{devfs_ep0_rx_buffer, sizeof(devfs_ep0_rx_buffer)}, 8},
+       {{devfs_ep1_rx_buffer, sizeof(devfs_ep1_rx_buffer)}, 64}},
+      {{{devfs_ep0_tx_buffer, sizeof(devfs_ep0_tx_buffer)}, 8},
+       {{devfs_ep1_tx_buffer, sizeof(devfs_ep1_tx_buffer)}, 64},
+       {{devfs_ep2_tx_buffer, sizeof(devfs_ep2_tx_buffer)}, 16}},
       LibXR::USB::DeviceDescriptor::PacketSize0::SIZE_8, 0x1209, 0x0201, 0x0100,
       {&LANG_PACK_EN_US_DEVFS}, {{&cdc_devfs}}, UID);
 
   static LibXR::USB::CDCUart cdc_otgfs(EPNumber::EP1, EPNumber::EP1, EPNumber::EP2);
   static LibXR::CH32USBOtgFS usb_otgfs(
-      {{otgfs_ep0_buffer}, {otgfs_ep1_buffer}, {otgfs_ep2_buffer, true}},
+      {{otgfs_ep0_buffer, 64}, {otgfs_ep1_buffer, 64}, {nullptr, 0}},
+      {{otgfs_ep0_buffer, 64},
+       {otgfs_ep1_buffer + 64, 64},
+       {otgfs_ep2_buffer, sizeof(otgfs_ep2_buffer)}},
       LibXR::USB::DeviceDescriptor::PacketSize0::SIZE_8, 0x1209, 0x0202, 0x0100,
       {&LANG_PACK_EN_US_OTGFS}, {{&cdc_otgfs}}, UID);
 
@@ -49,8 +60,8 @@ extern "C" void app_main()
   usb_devfs.Start(false);
   usb_otgfs.Init(false);
   usb_otgfs.Start(false);
-  LibXR::STDIO::read_ = cdc_devfs.read_port_;
-  LibXR::STDIO::write_ = cdc_devfs.write_port_;
+  LibXR::STDIO::read_ = cdc_devfs.Read.Port();
+  LibXR::STDIO::write_ = cdc_devfs.Write.Port();
 
   while (true)
   {
